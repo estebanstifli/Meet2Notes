@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 import importlib
 import importlib.util
-import os
 from typing import Any, cast
 
 from local_meeting_ai.adapters.litellm_compat import embedding as litellm_embedding
 from local_meeting_ai.adapters.summary.credentials import get_litellm_api_key
 from local_meeting_ai.domain.errors import CapabilityUnavailableError
+from local_meeting_ai.infrastructure.ai_security import ai_destination, environment_credential
 
 
 class LiteLLMEmbeddingProvider:
@@ -64,17 +64,16 @@ class LiteLLMEmbeddingProvider:
         if importlib.util.find_spec("litellm") is None:
             raise CapabilityUnavailableError("LiteLLM is not installed")
         litellm = importlib.import_module("litellm")
-        key = get_litellm_api_key() or os.getenv(str(config.get("api_key_env") or ""), "")
+        base_url = ai_destination(config)
+        key = get_litellm_api_key(base_url) or environment_credential(config, base_url)
         arguments: dict[str, Any] = {
             "model": str(config.get("embedding_model") or ""),
             "input": texts,
             "timeout": float(config.get("request_timeout", 120)),
         }
-        base_url = str(config.get("base_url") or "").rstrip("/")
         if base_url:
             arguments["api_base"] = base_url
-        if key:
-            arguments["api_key"] = key
+        arguments["api_key"] = key or "meet2notes-no-api-key"
         try:
             response = litellm_embedding(litellm, arguments)
             raw = response.model_dump() if hasattr(response, "model_dump") else cast(Any, response)

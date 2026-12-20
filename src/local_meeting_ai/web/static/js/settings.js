@@ -2046,7 +2046,7 @@
       if (remote && !ollama && apiKey) {
         const credential = await api("/api/settings/summary-api-key", {
           method: "PUT",
-          body: JSON.stringify({ api_key: apiKey }),
+          body: JSON.stringify({ api_key: apiKey, model: $("#ai-litellm-model").value.trim(), base_url: $("#ai-litellm-base-url").value.trim() || null }),
         });
         $("#ai-api-key").value = "";
         renderCredentialStatus(credential);
@@ -2129,7 +2129,7 @@
       if (remote && apiKey) {
         liveAssistantCatalog.credential = await api("/api/live-assistant/api-key", {
           method: "PUT",
-          body: JSON.stringify({ api_key: apiKey }),
+          body: JSON.stringify({ api_key: apiKey, model: $("#live-assistant-model").value.trim(), base_url: $("#live-assistant-base-url").value.trim() || null }),
         });
         $("#live-assistant-api-key").value = "";
         renderLiveAssistantCredentialStatus(liveAssistantCatalog.credential);
@@ -2701,7 +2701,7 @@
       if (apiKey) {
         renderCredentialStatus(await api("/api/settings/summary-api-key", {
           method: "PUT",
-          body: JSON.stringify({ api_key: apiKey }),
+          body: JSON.stringify({ api_key: apiKey, model: ragSettingsPayload().embedding_model, base_url: ragSettingsPayload().base_url || null }),
         }));
         $("#rag-api-key").value = "";
       }

@@ -6,9 +6,11 @@ models. Selecting the Ollama catalog entry opens the configuration; it does not
 replace the saved engine until a model is chosen and the form is saved.
 
 The default address is `http://127.0.0.1:11434`, or `OLLAMA_HOST` when provided
-to the Meet2Notes process. You can enter another HTTP(S) address for a different
-port, another computer, or Docker. Click **Refresh models** after changing it.
+to the Meet2Notes process. HTTP is allowed only on loopback; other computers and
+Docker hostnames require an HTTPS endpoint. Click **Refresh models** after changing it.
 In Docker, localhost refers to the container, not the host computer.
+Saving a remote destination requires confirmation showing its URL before settings
+take effect. The connection status labels remote endpoints explicitly.
 
 Discovery uses Ollama's `/api/version`, `/api/tags`, and `/api/show` endpoints.
 It runs from the Meet2Notes backend on Windows, Linux and macOS, so no browser

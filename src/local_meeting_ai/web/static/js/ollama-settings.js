@@ -52,6 +52,7 @@
         connection_error: t("ollama.state.connection_error"),
       };
       status.textContent = states[result.state] || states.connection_error;
+      if (!result.local_endpoint) status.textContent += ` · Remote server: ${result.base_url}`;
       if (result.version) status.textContent += ` · Ollama ${result.version}`;
       if (result.unverified_models) status.textContent += ` ${t("ollama.unverified")}`;
       for (const model of models) {

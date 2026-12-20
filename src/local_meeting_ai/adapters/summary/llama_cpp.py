@@ -6,7 +6,6 @@ import importlib
 import importlib.util
 import logging
 import math
-import os
 import platform
 import re
 import threading
@@ -25,6 +24,7 @@ from local_meeting_ai.domain.errors import (
 )
 from local_meeting_ai.domain.meeting_text import evidence_system_message
 from local_meeting_ai.domain.protocols import CancellationCheck, ProgressReporter
+from local_meeting_ai.infrastructure.ai_security import ai_destination, environment_credential
 from local_meeting_ai.infrastructure.bonsai_assets import (
     PROFILES as BONSAI_PROFILES,
 )
@@ -1170,6 +1170,7 @@ class LlamaCppSummaryEngine:
                 'LiteLLM is not installed. Run: python -m pip install -e ".[summaries]"'
             )
         litellm = importlib.import_module("litellm")
+        base_url = ai_destination(config)
         key: str
         if config.get("profile_id") == "ollama":
             key = ""  # Do not access or forward another provider's credentials.
@@ -1180,8 +1181,7 @@ class LlamaCppSummaryEngine:
             # feature's secret.
             key = str(config.get("api_key") or "")
         else:
-            key = get_litellm_api_key() or os.getenv(str(config.get("api_key_env", "")), "") or ""
-        base_url = str(config.get("base_url") or "").rstrip("/")
+            key = get_litellm_api_key(base_url) or environment_credential(config, base_url)
         arguments: dict[str, Any] = {
             "model": str(config.get("model", "")),
             "messages": messages,
@@ -1198,8 +1198,8 @@ class LlamaCppSummaryEngine:
             arguments["keep_alive"] = "5m" if config.get("keep_model_loaded", True) else 0
             if config.get("profile_id") == "ollama":
                 arguments["think"] = False
-        if key:
-            arguments["api_key"] = key
+        # A nonempty placeholder prevents LiteLLM/SDK environment-key fallback.
+        arguments["api_key"] = key or "meet2notes-no-api-key"
         arguments = cache_arguments(litellm, arguments)
         if on_token:
             arguments["stream"] = True

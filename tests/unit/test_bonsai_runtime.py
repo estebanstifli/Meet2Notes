@@ -8,6 +8,7 @@ import pytest
 
 from local_meeting_ai.domain.errors import CapabilityUnavailableError
 from local_meeting_ai.infrastructure import bonsai_runtime as runtime
+from local_meeting_ai.infrastructure.runtime_integrity import record_runtime
 
 
 @pytest.fixture
@@ -17,6 +18,8 @@ def fake_runtime(tmp_path, monkeypatch):
     executable.touch()
     (executable.parent / ".verified").touch()
     monkeypatch.setattr(runtime, "runtime_executable", lambda directory: executable)
+    monkeypatch.setattr(runtime, "runtime_directory", lambda directory: executable.parent)
+    record_runtime(executable.parent)
     process = Mock()
     process.poll.return_value = None
     launch = Mock(return_value=process)

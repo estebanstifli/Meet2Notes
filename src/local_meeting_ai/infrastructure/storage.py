@@ -12,18 +12,24 @@ from local_meeting_ai.domain.errors import UploadTooLargeError, ValidationError
 from local_meeting_ai.domain.protocols import AsyncUpload
 from local_meeting_ai.paths import AppPaths
 
-ALLOWED_MEDIA_EXTENSIONS = {
-    ".wav",
-    ".mp3",
-    ".m4a",
-    ".flac",
-    ".ogg",
-    ".aac",
-    ".mp4",
-    ".mkv",
-    ".webm",
-    ".mov",
+MEDIA_TYPES_BY_EXTENSION = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".flac": "audio/flac",
+    ".ogg": "audio/ogg",
+    ".aac": "audio/aac",
+    ".mp4": "video/mp4",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
 }
+ALLOWED_MEDIA_EXTENSIONS = set(MEDIA_TYPES_BY_EXTENSION)
+
+
+def safe_media_type(path: Path) -> str:
+    """Use a fixed media allowlist, never client metadata or OS MIME mappings."""
+    return MEDIA_TYPES_BY_EXTENSION.get(path.suffix.lower(), "application/octet-stream")
 
 
 class MeetingStorage:
@@ -110,7 +116,7 @@ class MeetingStorage:
         return StoredMedia(
             str(destination),
             original_filename,
-            upload.content_type,
+            safe_media_type(destination),
             size,
             hasher.hexdigest(),
         )
@@ -150,7 +156,7 @@ class MeetingStorage:
         return StoredMedia(
             path=str(destination),
             original_filename=original_filename,
-            media_type=upload.content_type,
+            media_type=safe_media_type(destination),
             size_bytes=size,
             sha256=hasher.hexdigest(),
         )

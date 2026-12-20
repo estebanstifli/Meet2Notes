@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from local_meeting_ai.domain.enums import JobStatus, JobType, MeetingStatus, SourceType
+from local_meeting_ai.infrastructure.ai_security import ApiKeyEnvironment, validate_ai_url
 
 
 class MeetingCreate(BaseModel):
@@ -146,10 +147,7 @@ class SummaryEnginePreference(BaseModel):
     )
     model_path: str | None = Field(default=None, max_length=1000)
     base_url: str | None = Field(default=None, max_length=500)
-    api_key_env: str = Field(
-        default="MEET2NOTES_AI_API_KEY",
-        pattern=r"^[A-Z][A-Z0-9_]{0,127}$",
-    )
+    api_key_env: ApiKeyEnvironment = "MEET2NOTES_AI_API_KEY"
     context_length: int = Field(default=16384, ge=2048, le=2097152)
     auto_context: bool | None = None
     model_context_limit: int | None = Field(default=None, ge=1024, le=2097152)
@@ -186,8 +184,8 @@ class SummaryEnginePreference(BaseModel):
 
     @model_validator(mode="after")
     def validate_remote_provider(self) -> Self:
-        if self.base_url and not self.base_url.startswith(("http://", "https://")):
-            raise ValueError("The AI base URL must use HTTP or HTTPS")
+        if self.base_url:
+            self.base_url = validate_ai_url(self.base_url)
         if self.profile_id == "ollama":
             from local_meeting_ai.infrastructure.ollama import normalize_url
 
@@ -204,6 +202,8 @@ class SummaryApiKeyUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: str = Field(min_length=1, max_length=4096)
+    model: str = Field(min_length=1, max_length=300)
+    base_url: str | None = Field(default=None, max_length=500)
 
 
 class LiveAssistantPreference(SummaryEnginePreference):
@@ -296,7 +296,7 @@ class RagPreference(BaseModel):
     embedding_provider: str = Field(default="fastembed", min_length=1, max_length=80)
     embedding_model: str = Field(default="BAAI/bge-m3", min_length=1, max_length=200)
     base_url: str = Field(default="", max_length=500)
-    api_key_env: str = Field(default="OPENAI_API_KEY", max_length=120)
+    api_key_env: ApiKeyEnvironment = "OPENAI_API_KEY"
     model_path: str | None = Field(default=None, max_length=2048)
     context_length: int = Field(default=8192, ge=256, le=131072)
     threads: int = Field(default=0, ge=0, le=128)
@@ -334,12 +334,8 @@ class RagPreference(BaseModel):
             )
         if self.profile_id == "bge-m3" and self.embedding_model != "BAAI/bge-m3":
             raise ValueError("The BGE-M3 profile requires the BAAI/bge-m3 model")
-        if (
-            self.profile_id != "custom-gguf"
-            and self.base_url
-            and not self.base_url.startswith(("http://", "https://"))
-        ):
-            raise ValueError("The embedding base URL must use HTTP or HTTPS")
+        if self.base_url:
+            self.base_url = validate_ai_url(self.base_url)
         if self.chunk_overlap_chars >= self.chunk_size_chars:
             raise ValueError("RAG chunk overlap must be smaller than chunk size")
         if self.candidate_k < self.top_k:

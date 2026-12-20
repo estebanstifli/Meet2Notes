@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from local_meeting_ai.domain.errors import ValidationError
+from local_meeting_ai.infrastructure.ai_security import validate_ai_url
 
 
 def executable_path() -> str | None:
@@ -52,7 +53,7 @@ def normalize_url(value: str | None) -> str:
         authority = f"[{host}]" if ":" in host else host
         if url.port:
             authority += f":{url.port}"
-        return urlunsplit((url.scheme, authority, url.path.rstrip("/"), "", ""))
+        return validate_ai_url(urlunsplit((url.scheme, authority, url.path.rstrip("/"), "", "")))
     except ValueError as exc:
         raise ValidationError(
             "Enter an HTTP(S) Ollama URL without credentials, query or fragment."

@@ -17,7 +17,7 @@
     <img alt="Platforms" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-supported-176BFF">
     <img alt="Local first" src="https://img.shields.io/badge/AI-local--first-16A085">
     <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111827">
-    <img alt="Version 0.9.0" src="https://img.shields.io/badge/version-0.9.0-176BFF">
+    <img alt="Version 0.10.0" src="https://img.shields.io/badge/version-0.10.0-176BFF">
   </p>
 </div>
 
@@ -85,7 +85,11 @@ See the [measurement details](docs/performance-demo.md).
 
 ## Meet2Notes 0.9: faster speaker recognition, flexible AI context
 
-Version **0.9.0** adds the following changes since 0.8.0:
+Version **0.10.0** hardens media delivery, browser request validation, AI credentials
+and runtime/storage handling. Read the [upgrade notes](CHANGELOG.md#0100---2026-12-20)
+before updating: existing AI keys must be saved again and managed runtimes reinstalled.
+
+Version **0.9.0** added the following changes since 0.8.0:
 
 - **Nemotron 3 diarization is the fresh-install default**, on CPU or CUDA, with
   a private runtime, up to eight speakers, bounded processing windows and
@@ -237,15 +241,6 @@ See the [library and quick actions guide](docs/meeting-library.md).
 <p align="center">Live capture → Speakers → AI notes → Utilities → Meeting Assistant → Search &amp; tags</p>
 
 ### Earlier releases
-
-Version **0.6.2** added the source and setup documentation for the optional
-[Anna integration](integrations/anna/README.md). On Windows x86_64, Anna can
-search your existing library and display transcripts and AI notes while Meet2Notes
-and Anna Local Agent run on the same computer. Enable MCP access explicitly to
-use it. Retrieved text passes through Anna and may reach its AI provider in chat.
-The Anna app v0.1.3 is pending Marketplace review and uses independent versioning.
-Meet2Notes works normally without an Anna account, agent, or installation.
-
 
 Version 0.6.1 can record **Microphone + System audio** simultaneously, capturing
 your voice and the other participants in one synchronized local recording. Each
@@ -549,7 +544,7 @@ local catalog uses llama.cpp:
 | Qwen3 1.7B Q8 | 1.83 GB | Higher-quality multilingual local option |
 | Custom GGUF | User-provided | Loads an existing compatible GGUF selected with the file picker |
 | Ollama | No managed download | Detects the service and lists available text LLMs for selection |
-| Custom local / remote via LiteLLM | No managed download | Connects Ollama, LM Studio, OpenAI-compatible endpoints, or another LiteLLM provider |
+| Custom local / remote via LiteLLM | No managed download | Connects Ollama, LM Studio, OpenAI-compatible endpoints, Anthropic or Gemini |
 
 Custom GGUF files remain owned by the user: selecting or removing a profile
 does not delete the external file. Model path, context size, GPU layers,
@@ -570,8 +565,18 @@ See [Ollama setup](docs/ollama.md) for local, remote and Docker addresses.
 
 LiteLLM API keys are stored through the operating system keyring (Windows
 Credential Manager on Windows), not in SQLite or browser storage. The UI stores
-only whether a secret is configured. Environment-based provider credentials
-remain available when supported by LiteLLM.
+only whether a secret is configured. Each saved key is bound to the destination
+URL shown when saving it; changing the destination requires saving its key again.
+Keys saved by older versions must also be saved again before use. Summary and RAG
+share a key only for the same destination; Live Assistant has a separate entry.
+
+Remote destination changes require a second confirmation showing the destination
+and are logged. Remote URLs require HTTPS; HTTP is limited to loopback addresses.
+Environment lookup is restricted to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`GEMINI_API_KEY` and Meet2Notes' named AI variables, and only at approved provider
+endpoints. Custom endpoints require a destination-bound saved key. Other LiteLLM
+transports with implicit cloud-SDK credentials are not enabled. These safeguards
+do not authenticate other local processes that can call the API.
 
 ### Live AI Assistant
 
@@ -854,6 +859,26 @@ Direct launch and diagnostics:
 Meet2Notes binds to `127.0.0.1` by default and is not exposed to the network
 unless the host setting is changed explicitly. A single-instance lock prevents
 accidentally starting two servers against the same data directory.
+
+Changing or moving model/data storage requires a second confirmation displaying
+the full destination path, including network locations. Inspection does not create
+folders. Existing configured storage locations remain usable after upgrading.
+
+Managed runtime files and libraries are checked before each process launch against
+installation records in `.runtime-integrity` under the application installation.
+Bonsai's reference files come from SHA-256-pinned downloads; Nemotron, diarize and
+VibeASR use records created after a fresh installation/build. Existing runtimes
+without these records, or runtimes moved to another path, must be reinstalled from
+Settings. Model weights and meeting data are retained. The application installation
+and its integrity records must remain writable only by trusted users; this does not
+protect against an attacker who can modify the application itself.
+
+Browser requests that change state must come from the configured HTTP host and
+port (`127.0.0.1` and `localhost` are both accepted). Cross-site and same-site
+fetches, opaque origins, and conflicting origin headers are rejected before the
+API action runs. Native clients such as MCP can continue calling the local API
+without Origin or Sec-Fetch-* headers. This browser CSRF protection does not
+authenticate local processes or other OS users.
 
 ### Safe stable updates
 

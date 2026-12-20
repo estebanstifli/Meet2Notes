@@ -17,6 +17,7 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from local_meeting_ai.adapters.model_files import remove_managed_model_tree
 from local_meeting_ai.domain.entities import (
@@ -34,6 +35,12 @@ from local_meeting_ai.domain.protocols import (
     CancellationCheck,
     ProgressReporter,
     SegmentReporter,
+)
+from local_meeting_ai.infrastructure.runtime_integrity import (
+    ensure_install_location,
+    record_runtime,
+    require_verified_runtime,
+    verify_runtime,
 )
 
 logger = logging.getLogger(__name__)
@@ -486,6 +493,9 @@ class VibeVoiceBitNetEngine:
             )
             return
         source = self.model_dir / "runtime-source"
+        ensure_install_location(source)
+        if source.exists():
+            source.rename(source.with_name(source.name + ".untrusted-" + uuid4().hex))
         if not source.is_dir():
             _run_logged(
                 [
@@ -523,6 +533,7 @@ class VibeVoiceBitNetEngine:
             [cmake, "--build", str(build), "--target", "asr_infer", "-j"],
             "VibeASR.cpp build",
         )
+        record_runtime(source)
 
     def _transcribe_sync(
         self,
@@ -560,6 +571,7 @@ class VibeVoiceBitNetEngine:
                 "-t",
                 str(threads),
             ]
+            require_verified_runtime(self.model_dir / "runtime-source")
             completed = subprocess.run(
                 command,
                 capture_output=True,
@@ -593,16 +605,9 @@ class VibeVoiceBitNetEngine:
 
     def _runtime_binary(self) -> Path | None:
         filename = "asr_infer.exe" if os.name == "nt" else "asr_infer"
-        candidates = (
-            self.model_dir / "runtime" / filename,
-            self.model_dir / "runtime-source" / "build" / "bin" / filename,
-            self.models_dir / "vibeasr-runtime" / filename,
-        )
-        for candidate in candidates:
-            if candidate.is_file():
-                return candidate
-        discovered = shutil.which("asr_infer")
-        return Path(discovered).resolve() if discovered else None
+        root = self.model_dir / "runtime-source"
+        candidate = root / "build" / "bin" / filename
+        return candidate if candidate.is_file() and verify_runtime(root) else None
 
     def _installed(self) -> bool:
         return all((self.model_dir / name).is_file() for name in BITNET_MODEL_FILES)

@@ -72,7 +72,9 @@ def test_explicit_unsupported_stream_retries_without_stream(engine, monkeypatch)
             raise ValueError("Streaming is not supported for this model")
         return {"choices": [{"message": {"content": "Buffered answer"}}]}
     monkeypatch.setattr(llama_cpp, "litellm_completion", complete)
-    result = engine._litellm_completion([], {"api_key": ""}, on_token=lambda text: None)
+    result = engine._litellm_completion(
+        [], {"api_key": "", "model": "openai/test-model"}, on_token=lambda text: None
+    )
     assert result["choices"][0]["message"]["content"] == "Buffered answer"
     assert len(requests) == 2 and "stream" not in requests[1]
 
@@ -92,7 +94,9 @@ def test_broken_stream_never_retries_and_closes(engine, monkeypatch):
     monkeypatch.setattr(llama_cpp, "litellm_completion", complete)
     fragments = []
     with pytest.raises(CapabilityUnavailableError, match="Connection lost"):
-        engine._litellm_completion([], {"api_key": ""}, on_token=fragments.append)
+        engine._litellm_completion(
+            [], {"api_key": "", "model": "openai/test-model"}, on_token=fragments.append
+        )
     assert fragments == ["Partial"] and len(requests) == 1 and closed == [True]
 
 
@@ -121,7 +125,8 @@ def test_cancellation_closes_remote_stream(engine, monkeypatch):
     monkeypatch.setattr(llama_cpp, "litellm_completion", lambda *args: chunks())
     with pytest.raises(JobCancelledError):
         engine._litellm_completion(
-            [], {"api_key": ""}, on_token=lambda text: pytest.fail(text),
+            [], {"api_key": "", "model": "openai/test-model"},
+            on_token=lambda text: pytest.fail(text),
             is_cancelled=lambda: True,
         )
     assert closed == [True]

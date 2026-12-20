@@ -15,6 +15,7 @@ from local_meeting_ai.adapters.diarization.nemotron3 import (
 )
 from local_meeting_ai.adapters.diarization.nemotron3_worker import audio_chunks, clip_segments
 from local_meeting_ai.domain.errors import CapabilityUnavailableError, JobCancelledError
+from local_meeting_ai.infrastructure.runtime_integrity import record_runtime
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ def test_installed_requires_completed_download_and_matching_runtime(engine):
     engine._runtime_python().parent.mkdir(parents=True)
     engine._runtime_python().touch()
     engine._marker_path().write_text(json.dumps([TRANSFORMERS_REVISION, MODEL_REVISION]))
+    record_runtime(engine.runtime_dir)
     assert not engine.capability()["installed"]
     engine.cache_dir.mkdir(parents=True)
     (engine.cache_dir / "model.safetensors").touch()

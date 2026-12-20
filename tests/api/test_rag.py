@@ -118,6 +118,11 @@ def test_remote_full_attachment_exceeds_old_application_ceiling(settings):
             "provider": "litellm", "model": "openai/gpt-6-luna",
             "context_length": 8192, "auto_context": True,
         }})
+        assert saved.status_code == 409
+        saved = client.put("/api/settings", json={"summary_engine": {
+            "provider": "litellm", "model": "openai/gpt-6-luna",
+            "context_length": 8192, "auto_context": True,
+        }}, headers={"X-Provider-Confirmation": saved.json()["confirmation_token"]})
         assert saved.status_code == 200
         text = "Meeting evidence. " * 70000 + "UNIQUE_FINAL_DECISION"
         meeting = _completed_transcript(client, "Long remote meeting", text)

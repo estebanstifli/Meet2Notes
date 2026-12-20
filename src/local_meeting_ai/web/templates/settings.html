@@ -473,7 +473,7 @@
           <span class="settings-icon engine-blue">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l4 4v8l-4 4H8l-4-4V8l4-4Z"/><path d="M9 9h6v6H9z"/></svg>
           </span>
-          <div><h2>AI engine</h2><p>Choose a managed local model or connect any provider through LiteLLM.</p></div>
+          <div><h2>AI engine</h2><p>Choose a managed local model or an OpenAI-compatible, Anthropic, Gemini or Ollama endpoint.</p></div>
         </div>
         <form id="ai-engine-form" class="engine-settings-form">
           <div class="engine-identity-card" hidden>
@@ -583,7 +583,7 @@
               <label class="engine-field" hidden>
                 <span>API key environment variable</span>
                 <input id="ai-key-env" type="text" value="MEET2NOTES_AI_API_KEY">
-                <small>The secret itself is never saved.</small>
+                <small>Environment keys are only used with their approved provider endpoint. Save a destination-specific key for custom endpoints.</small>
               </label>
               <label class="engine-field compact">
                 <span>Context tokens</span>
@@ -675,7 +675,7 @@
             </div>
             <div class="engine-field-grid" id="live-assistant-litellm" hidden>
               <label class="engine-field wide"><span data-i18n="settings.llm_preset">Model preset</span><select id="live-assistant-model-preset"></select><small data-i18n="settings.llm_preset_help">Choose a provider model or Custom. Use an API key for the selected provider.</small></label>
-              <label class="engine-field wide"><span>LiteLLM model</span><input id="live-assistant-model" maxlength="300" placeholder="openai/gpt-4.1-mini or ollama/qwen3:8b"><small>The provider prefix selects any provider supported by LiteLLM.</small></label>
+              <label class="engine-field wide"><span>LiteLLM model</span><input id="live-assistant-model" maxlength="300" placeholder="openai/gpt-4.1-mini or ollama/qwen3:8b"><small>Use openai/, anthropic/, gemini/ or ollama/ with an explicit destination. Saved keys are bound to that destination.</small></label>
               <label class="engine-field wide"><span>API base URL <small>optional</small></span><input id="live-assistant-base-url" type="url" maxlength="500" placeholder="http://127.0.0.1:11434"></label>
               <label class="engine-field wide"><span>API key <small>optional</small></span><input id="live-assistant-api-key" type="password" maxlength="4096" autocomplete="new-password" placeholder="Leave blank to keep the saved key"><small id="live-assistant-api-key-status">Checking secure credential storage...</small></label>
               <div class="engine-field"><span>&nbsp;</span><button class="button" id="live-assistant-api-key-clear" type="button">Remove saved API key</button></div>
@@ -745,7 +745,7 @@
             <div class="engine-field-grid" id="rag-litellm-basic" hidden>
               <label class="engine-field"><span>LiteLLM embedding model</span><input id="rag-litellm-model" maxlength="200" placeholder="openai/text-embedding-3-small"></label>
               <label class="engine-field"><span>API base URL</span><input id="rag-litellm-base-url" maxlength="500" placeholder="Optional for hosted providers"></label>
-              <label class="engine-field"><span>API key environment variable</span><input id="rag-key-env" maxlength="120" placeholder="OPENAI_API_KEY"><small>The secure LiteLLM key configured in AI Engine is shared here.</small></label>
+              <label class="engine-field"><span>API key environment variable</span><select id="rag-key-env"><option value="OPENAI_API_KEY">OPENAI_API_KEY</option><option value="ANTHROPIC_API_KEY">ANTHROPIC_API_KEY</option><option value="GEMINI_API_KEY">GEMINI_API_KEY</option><option value="MEET2NOTES_AI_API_KEY">MEET2NOTES_AI_API_KEY</option><option value="">None</option></select><small>The AI Engine key is shared only when the destination matches. Custom endpoints require a saved key.</small></label>
               <label class="engine-field wide"><span>API key <small>optional</small></span><input id="rag-api-key" type="password" autocomplete="new-password" placeholder="Leave blank to keep the saved key"><small id="rag-api-key-status">Checking secure credential storage...</small></label>
               <div class="engine-field"><span>&nbsp;</span><button class="button" id="rag-api-key-clear" type="button">Remove saved API key</button></div>
             </div>

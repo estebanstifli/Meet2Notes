@@ -36,6 +36,10 @@ from local_meeting_ai.adapters.summary.credentials import (
     set_litellm_api_key,
 )
 from local_meeting_ai.api.dependencies import get_container
+from local_meeting_ai.api.provider_confirmation import (
+    confirm_provider_changes,
+    require_confirmation,
+)
 from local_meeting_ai.api.schemas import (
     ActiveTranscriptPageResponse,
     AudioCaptureSourceResponse,
@@ -99,13 +103,21 @@ from local_meeting_ai.domain.errors import (
     NotFoundError,
     ValidationError,
 )
+from local_meeting_ai.infrastructure.ai_security import ai_destination
+from local_meeting_ai.infrastructure.runtime_integrity import registry_directory
+from local_meeting_ai.infrastructure.storage import safe_media_type
 from local_meeting_ai.mcp.configuration import (
     MCP_SERVER_NAME,
     desktop_client_configurations,
     is_mcp_enabled,
     open_desktop_client_config,
 )
-from local_meeting_ai.paths import default_models_directory, schedule_data_directory_move
+from local_meeting_ai.paths import (
+    default_data_directory,
+    default_models_directory,
+    installation_directory,
+    schedule_data_directory_move,
+)
 
 router = APIRouter(prefix="/api")
 ContainerDependency = Annotated[Container, Depends(get_container)]
@@ -428,12 +440,11 @@ def select_embedding_gguf_file(
 @router.post("/settings/data-directory/schedule")
 def schedule_data_directory(
     payload: ModelDirectoryMoveRequest,
+    request: Request,
     container: ContainerDependency,
 ) -> dict[str, Any]:
     source = container.paths.root.resolve()
-    target = Path(payload.models_directory).expanduser().resolve()
-    if not target.is_absolute():
-        raise ValidationError("Choose an absolute data directory")
+    target = Path(_validate_models_directory(payload.models_directory, existing=source))
     if target == source:
         return {
             "directory": str(source),
@@ -444,6 +455,10 @@ def schedule_data_directory(
         raise ValidationError(
             "The new data folder cannot contain, or be inside, the current folder"
         )
+    require_confirmation(request, {"source": str(source)},
+                         {**payload.model_dump(), "target": str(target)},
+                         f"Move private application data from {source} to {target} on restart? "
+                         "Other users with access to this folder may read the data.")
     if target.exists() and any(target.iterdir()):
         raise ValidationError("Choose an empty directory for the data transfer")
     try:
@@ -1331,7 +1346,7 @@ def summary_api_key_status() -> dict[str, bool]:
 
 @router.put("/settings/summary-api-key")
 def update_summary_api_key(payload: SummaryApiKeyUpdate) -> dict[str, bool]:
-    set_litellm_api_key(payload.api_key)
+    set_litellm_api_key(payload.api_key, ai_destination(payload.model_dump()))
     return secure_storage_status()
 
 
@@ -1570,8 +1585,22 @@ async def update_settings(
     ):
         raise ValidationError("Note format not found")
     if "models_directory" in values:
-        values["models_directory"] = _validate_models_directory(values["models_directory"])
+        current_directory = _preference_response(container).models_directory
+        values["models_directory"] = _validate_models_directory(
+            values["models_directory"], existing=Path(current_directory)
+        )
+        if values["models_directory"] != current_directory:
+            if {"summary_engine", "rag", "live_assistant"} & values.keys():
+                raise ValidationError("Change storage and AI destinations in separate requests")
+            require_confirmation(
+                request, container.preferences.get_all(), values,
+                f"Change the models directory from {current_directory} to "
+                f"{values['models_directory']}? Only select a folder you control.",
+            )
     _validate_provider_preferences(container, values)
+    confirm_provider_changes(request, container.preferences.get_all(), values)
+    if "models_directory" in values:
+        _ensure_writable_models_directory(values["models_directory"])
     if {"faster_whisper", "diarization", "live_transcription_profile",
         "final_transcription_profile", "live_transcription_engine",
         "final_transcription_engine"} & values.keys():
@@ -1785,6 +1814,7 @@ def _validate_provider_preferences(
 @router.post("/settings/models-directory/move", response_model=PreferenceResponse)
 async def move_models_directory(
     payload: ModelDirectoryMoveRequest,
+    request: Request,
     container: ContainerDependency,
 ) -> PreferenceResponse:
     """Move the portable model cache, then request a clean worker restart.
@@ -1794,20 +1824,30 @@ async def move_models_directory(
     old immutable path until the user restarts the app.
     """
     source = container.paths.models.resolve()
-    target = Path(_validate_models_directory(payload.models_directory)).resolve()
+    target = Path(_validate_models_directory(payload.models_directory, existing=source)).resolve()
     if source == target:
         return _preference_response(
             container,
             container.preferences.update({"models_directory": str(target)}),
         )
-    if source in target.parents:
-        raise ValidationError("The new model directory cannot be inside the current one")
+    if source in target.parents or target in source.parents:
+        raise ValidationError("Model directories must not contain one another")
     target_has_files = target.exists() and any(target.iterdir())
     if target_has_files and not payload.overwrite_existing:
         raise ValidationError(
             "The selected model folder already contains files. Confirm overwriting "
             "existing model files before moving."
         )
+
+    require_confirmation(
+        request, {"source": str(source)}, {**payload.model_dump(), "target": str(target)},
+        f"Move models from {source} to {target}? "
+        f"Overwrite matching files: {payload.overwrite_existing}. Only use a folder you control.",
+    )
+    _validate_storage_tree(source)
+    if target.exists():
+        _validate_storage_tree(target, allow_internal_links=False)
+    _ensure_writable_models_directory(str(target))
 
     try:
         container.transcription_engine.unload()
@@ -1822,7 +1862,7 @@ async def move_models_directory(
                 # Preserve unrelated files in the selected folder, while files
                 # with the same model-cache path are intentionally replaced by
                 # the source cache after the user's explicit confirmation.
-                shutil.copytree(source, target, dirs_exist_ok=True)
+                shutil.copytree(source, target, dirs_exist_ok=True, symlinks=True)
                 shutil.rmtree(source)
             else:
                 # shutil.move creates a nested source folder when the
@@ -1848,9 +1888,9 @@ def inspect_models_directory(
 ) -> dict[str, Any]:
     """Report whether an explicit confirmation is needed before a model move."""
     source = container.paths.models.resolve()
-    target = Path(_validate_models_directory(payload.models_directory)).resolve()
-    if source != target and source in target.parents:
-        raise ValidationError("The new model directory cannot be inside the current one")
+    target = Path(_validate_models_directory(payload.models_directory, existing=source)).resolve()
+    if source != target and (source in target.parents or target in source.parents):
+        raise ValidationError("Model directories must not contain one another")
     entries = list(target.iterdir()) if target.exists() else []
     return {
         "directory": str(target),
@@ -1888,11 +1928,36 @@ def _preference_response(
     return PreferenceResponse.model_validate(preferences)
 
 
-def _validate_models_directory(value: str | None) -> str:
+def _validate_models_directory(value: str | None, *, existing: Path | None = None) -> str:
     candidate = Path(value).expanduser() if value else default_models_directory()
     if value and not candidate.is_absolute():
         raise ValidationError("The model directory must be an absolute path")
     requested = candidate.resolve()
+    if existing is not None and requested == existing.resolve():
+        return str(requested)
+    installation = installation_directory().resolve()
+    if (requested == installation or requested in installation.parents
+            or requested.is_relative_to(registry_directory().resolve())
+            or (requested.is_relative_to(installation)
+                and not requested.is_relative_to(default_models_directory())
+                and not requested.is_relative_to(default_data_directory()))):
+        raise ValidationError("Storage must not replace the application or its integrity records")
+    if requested.exists() and not requested.is_dir():
+        raise ValidationError("Choose a directory, not a file")
+    return str(requested)
+
+
+def _validate_storage_tree(root: Path, *, allow_internal_links: bool = True) -> None:
+    for directory, directories, filenames in os.walk(root, followlinks=False):
+        for name in [*directories, *filenames]:
+            path = Path(directory) / name
+            linked = path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+            if linked and (not allow_internal_links or not path.resolve().is_relative_to(root)):
+                raise ValidationError("Storage transfer refuses links outside the selected folder")
+
+
+def _ensure_writable_models_directory(value: str) -> None:
+    requested = Path(value)
     try:
         requested.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(prefix=".meet2notes-write-test-", dir=requested):
@@ -1901,7 +1966,6 @@ def _validate_models_directory(value: str | None) -> str:
         raise ValidationError(
             f"Meet2Notes cannot write to the selected model directory: {requested}"
         ) from error
-    return str(requested)
 
 
 def _track_background_task(
@@ -2055,11 +2119,16 @@ def recording_media(recording_id: int, container: ContainerDependency) -> FileRe
     storage_root = container.paths.meetings.resolve()
     if not path.is_relative_to(storage_root) or not path.is_file():
         raise NotFoundError("Recording file not found")
+    # Recompute for every response: older records may contain hostile MIME types.
+    media_type = safe_media_type(path)
     return FileResponse(
         path,
-        media_type=recording.media_type or "application/octet-stream",
+        media_type=media_type,
         filename=recording.original_filename or path.name,
-        content_disposition_type="inline",
+        content_disposition_type=(
+            "attachment" if media_type == "application/octet-stream" else "inline"
+        ),
+        headers={"Content-Security-Policy": "default-src 'none'; sandbox"},
     )
 
 

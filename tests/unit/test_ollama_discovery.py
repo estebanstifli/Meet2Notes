@@ -73,7 +73,7 @@ def test_discovery_only_offers_text_models_and_never_generates(monkeypatch: Any)
     "base,state",
     [
         ("http://127.0.0.1:11434", "stopped"),
-        ("http://example.test:11434", "unreachable"),
+        ("https://example.test:11434", "unreachable"),
     ],
 )
 def test_installed_does_not_mean_running(base: str, state: str, monkeypatch: Any) -> None:
@@ -109,7 +109,8 @@ def test_environment_host_is_normalized(monkeypatch: Any) -> None:
 def test_ollama_context_and_credentials_are_isolated(tmp_path: Path, monkeypatch: Any) -> None:
     key_reads = []
     monkeypatch.setattr(
-        llama_cpp, "get_litellm_api_key", lambda: key_reads.append(True) or "other-provider-secret"
+        llama_cpp, "get_litellm_api_key",
+        lambda destination: key_reads.append(destination) or "other-provider-secret"
     )
     calls = []
     monkeypatch.setattr(
@@ -133,7 +134,7 @@ def test_ollama_context_and_credentials_are_isolated(tmp_path: Path, monkeypatch
         assert calls[0]["num_ctx"] == 8192
         assert calls[0]["keep_alive"] == 0
         assert calls[0]["think"] is False
-        assert "api_key" not in calls[0]
+        assert calls[0]["api_key"] == "meet2notes-no-api-key"
         assert key_reads == []
         engine._litellm_completion([], {"model": "openai/example"})
         assert "num_ctx" not in calls[1]

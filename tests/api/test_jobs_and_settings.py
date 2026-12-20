@@ -76,6 +76,10 @@ def test_custom_models_directory_is_applied_after_restart(data_dir: Path) -> Non
             "/api/settings",
             json={"models_directory": str(selected_models)},
         )
+        assert updated.status_code == 409
+        assert not selected_models.exists()
+        updated = first_client.put("/api/settings", json={"models_directory": str(selected_models)},
+            headers={"X-Provider-Confirmation": updated.json()["confirmation_token"]})
         assert updated.status_code == 200
         assert updated.json()["models_directory"] == str(selected_models.resolve())
         assert updated.json()["active_models_directory"] == str(default_models_directory())
@@ -106,6 +110,11 @@ def test_model_directory_move_transfers_existing_files(client: TestClient, tmp_p
         "/api/settings/models-directory/move",
         json={"models_directory": str(destination)},
     )
+    assert response.status_code == 409
+    assert not destination.exists()
+    response = client.post("/api/settings/models-directory/move",
+        json={"models_directory": str(destination)},
+        headers={"X-Provider-Confirmation": response.json()["confirmation_token"]})
 
     assert response.status_code == 200
     assert (destination / marker.name).read_bytes() == b"local-model"
@@ -144,6 +153,10 @@ def test_model_directory_move_requires_confirmed_overwrite(
         "/api/settings/models-directory/move",
         json={"models_directory": str(destination), "overwrite_existing": True},
     )
+    assert moved.status_code == 409
+    moved = client.post("/api/settings/models-directory/move",
+        json={"models_directory": str(destination), "overwrite_existing": True},
+        headers={"X-Provider-Confirmation": moved.json()["confirmation_token"]})
     assert moved.status_code == 200
     assert (destination / marker.name).read_bytes() == b"current-model"
     assert (

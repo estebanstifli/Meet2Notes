@@ -184,7 +184,13 @@ class ImportService:
         await context.update(0.2, "Checking the media container")
         await context.raise_if_cancelled()
         try:
-            probe = await self.media_probe.probe_media(Path(recording.local_path))
+            try:
+                probe = await self.media_probe.probe_media(Path(recording.local_path))
+            except ValidationError:
+                # Discard rejected input, but preserve uploads on infrastructure failures.
+                Path(recording.local_path).unlink(missing_ok=True)
+                self.recordings.delete(recording.id)
+                raise
             await context.raise_if_cancelled()
             await context.update(0.75, "Saving media details")
             updated = self.recordings.update_probe(

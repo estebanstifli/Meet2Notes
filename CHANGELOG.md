@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.10.0 - 2026-12-20
+
+Security hardening release. Thanks to [PRIHLOP](https://github.com/PRIHLOP) for
+privately reporting the four vulnerabilities addressed below.
+
+### Upgrade notes
+
+- Save existing AI API keys again for the intended destination before using remote AI.
+- Reinstall managed runtimes from Settings; existing model weights and meeting data
+  are retained. Runtimes moved to a different directory also need reinstalling.
+- Remote AI and Ollama endpoints require HTTPS. HTTP remains available on loopback.
+- Native API clients changing AI destinations or storage must handle the initial 409
+  response and repeat the unchanged request with its `X-Provider-Confirmation` token
+  only after user confirmation. The UI handles this flow.
+- Supported remote transports are OpenAI-compatible, Anthropic, Gemini and Ollama.
+- Anna integration has been removed; standard MCP clients remain supported.
+
+### Removed
+
+- Remove the Anna integration, including its adapter, UI, build tooling and setup
+  documentation. The standard read-only MCP integration remains supported.
+
+### Security
+
+- Require a separate, expiring confirmation showing the complete destination for
+  model/data directory changes (GHSA-9w5f-pwhq-r76f). Directory inspection no longer
+  creates folders. Reject transfers into application code/integrity records and
+  unsafe links; preserve already-configured storage locations.
+- Verify managed Bonsai, Nemotron, diarize and VibeASR runtime trees before launch,
+  including their libraries. Installation attestations live under the application
+  installation, outside movable model/data folders; plaintext runtime markers do
+  not authorize execution. Bonsai installations retain the pinned archive checks.
+  Locally built runtimes are attested after a fresh installation. Legacy or relocated
+  runtimes require reinstalling; untrusted previous trees are preserved as backups.
+- Bind stored AI API keys to their explicit destination and reject legacy unbound
+  keys until saved again (GHSA-p4f5-9q78-xcr9). Restrict environment-key names and
+  destinations, disable implicit SDK key fallback, and require HTTPS outside loopback.
+  Apply these checks to summaries, embeddings and Live Assistant. Remote destination
+  changes require a separate, expiring confirmation and are logged; remote Ollama
+  endpoints are identified in the UI. Supported remote transports are OpenAI-compatible,
+  Anthropic, Gemini and Ollama; implicit cloud-SDK credentials are no longer supported.
+- Block cross-origin browser mutations before API handlers run
+  (GHSA-4w94-wrmf-v396), checking Origin and Sec-Fetch-Site against the configured
+  local server. Preserve native clients without browser headers and allow both
+  localhost and 127.0.0.1 at the configured port. Require FastAPI >= 0.132.0 for
+  strict JSON Content-Type checking as an additional safeguard.
+- Fix stored XSS in recording media responses (GHSA-6jqx-4g4m-xph7).
+  Derive MIME types from a fixed server-side media extension allowlist on upload
+  and delivery, including existing recordings. Download unknown formats as binary
+  attachments and apply a sandboxed CSP to recording responses.
+- Remove imported files and their recording entries when media validation fails.
+  Preserve uploads when the media inspection tool is unavailable.
+
 ## 0.9.0 - 2026-10-01
 
 Nemotron 3 becomes the default diarization engine for fresh installations.

@@ -16,7 +16,8 @@ def test_live_assistant_settings_and_separate_credential(client: TestClient) -> 
 
     credential = client.put(
         "/api/live-assistant/api-key",
-        json={"api_key": "live-secret"},
+        json={"api_key": "live-secret", "model": "openai/test-model",
+              "base_url": "https://api.example.test/v1"},
     )
     assert credential.status_code == 200
     assert credential.json() == {"available": True, "configured": True}
@@ -36,6 +37,10 @@ def test_live_assistant_settings_and_separate_credential(client: TestClient) -> 
         }
     )
     saved = client.put("/api/live-assistant/settings", json=settings)
+    assert saved.status_code == 409
+    saved = client.put("/api/live-assistant/settings", json=settings, headers={
+        "X-Provider-Confirmation": saved.json()["confirmation_token"],
+    })
     assert saved.status_code == 200
     assert saved.json()["settings"]["model"] == "openai/test-model"
     assert saved.json()["settings"]["max_output_tokens"] == 5092
