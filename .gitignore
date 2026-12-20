@@ -39,6 +39,9 @@ landing/
 *.webm
 *.mov
 .tmp-*/
+.runtime-integrity/
+# Keep local credentials and generated artifacts of the retired integration private.
+/integrations/anna/
 .meet2notes-data-location.json
 .meet2notes-update-cache.json
 .meet2notes-update-request.json

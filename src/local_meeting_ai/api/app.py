@@ -16,6 +16,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from local_meeting_ai import __version__
 from local_meeting_ai.api.library_routes import router as library_router
 from local_meeting_ai.api.live_assistant_routes import router as live_assistant_router
+from local_meeting_ai.api.provider_confirmation import ProviderConfirmationRequired
+from local_meeting_ai.api.request_security import local_browser_origins, permits_mutation
 from local_meeting_ai.api.routes import router as api_router
 from local_meeting_ai.api.webhook_routes import router as webhook_router
 from local_meeting_ai.bootstrap import Container, build_container
@@ -141,19 +143,27 @@ def create_app(
 
     allowed_hosts = ["127.0.0.1", "localhost", "testserver", resolved_settings.host]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(dict.fromkeys(allowed_hosts)))
+    allowed_origins = local_browser_origins(resolved_settings.host, resolved_settings.port)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next: object) -> object:
         started_at = time.perf_counter()
-        response = await call_next(request)  # type: ignore[operator]
+        if permits_mutation(request, allowed_origins):
+            response = await call_next(request)  # type: ignore[operator]
+        else:
+            response = JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-origin state-changing requests are not allowed"},
+            )
         elapsed_ms = round((time.perf_counter() - started_at) * 1000)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
-        response.headers["Content-Security-Policy"] = (
+        response.headers.setdefault(
+            "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data:; style-src 'self'; "
-            "script-src 'self'; worker-src 'self' blob:; connect-src 'self'"
+            "script-src 'self'; worker-src 'self' blob:; connect-src 'self'",
         )
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
@@ -182,7 +192,11 @@ def create_app(
             status_code = 422
         return JSONResponse(
             status_code=status_code,
-            content={"detail": str(error), "error": type(error).__name__},
+            content={
+                "detail": str(error), "error": type(error).__name__,
+                **({"confirmation_token": error.token}
+                   if isinstance(error, ProviderConfirmationRequired) else {}),
+            },
         )
 
     package_root = Path(__file__).resolve().parents[1]

@@ -9,11 +9,18 @@ import subprocess
 import venv
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from local_meeting_ai.adapters.diarization.diarize_cpu import DiarizeCpuEngine
 from local_meeting_ai.domain.entities import DiarizationSegment
 from local_meeting_ai.domain.errors import CapabilityUnavailableError, JobCancelledError
 from local_meeting_ai.domain.protocols import CancellationCheck, ProgressReporter
+from local_meeting_ai.infrastructure.runtime_integrity import (
+    ensure_install_location,
+    record_runtime,
+    require_verified_runtime,
+    verify_runtime,
+)
 
 logger = logging.getLogger(__name__)
 MODEL_ID = "nvidia/Nemotron-3-Diarization"
@@ -55,6 +62,7 @@ class Nemotron3DiarizationEngine(DiarizeCpuEngine):
             marker = json.loads(self._marker_path().read_text(encoding="utf-8"))
             return (
                 self._runtime_python().is_file()
+                and verify_runtime(self.runtime_dir)
                 and (self.cache_dir / "model.safetensors").is_file()
                 and marker == [TRANSFORMERS_REVISION, MODEL_REVISION]
             )
@@ -129,8 +137,13 @@ class Nemotron3DiarizationEngine(DiarizeCpuEngine):
             raise CapabilityUnavailableError(str(response.get("error", "Nemotron 3 failed")))
 
     def _install_runtime(self) -> None:
+        ensure_install_location(self.runtime_dir)
         self.unload()
         logger.info("Creating private Nemotron 3 runtime in %s", self.runtime_dir)
+        if self.runtime_dir.exists():
+            self.runtime_dir.rename(self.runtime_dir.with_name(
+                self.runtime_dir.name + ".untrusted-" + uuid4().hex
+            ))
         venv.EnvBuilder(with_pip=True).create(self.runtime_dir)
         python = self._runtime_python()
         # Reuse compatible heavy packages (especially CUDA Torch) read-only. Pip can
@@ -157,9 +170,11 @@ class Nemotron3DiarizationEngine(DiarizeCpuEngine):
         self._marker_path().write_text(
             json.dumps([TRANSFORMERS_REVISION, MODEL_REVISION]), encoding="utf-8",
         )
+        record_runtime(self.runtime_dir)
 
     def _run_install(self, command: list[str]) -> None:
-        environment = dict(os.environ, PYTHONUTF8="1", PIP_PROGRESS_BAR="off")
+        environment = dict(os.environ, PYTHONUTF8="1", PIP_PROGRESS_BAR="off",
+                           PYTHONDONTWRITEBYTECODE="1")
         with subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
@@ -180,8 +195,9 @@ class Nemotron3DiarizationEngine(DiarizeCpuEngine):
             return
         if not self._installed():
             raise CapabilityUnavailableError("Install NVIDIA Nemotron 3 Diarization in Settings.")
+        require_verified_runtime(self.runtime_dir)
         self._process = subprocess.Popen(
-            [str(self._runtime_python()), "-u",
+            [str(self._runtime_python()), "-B", "-u",
              str(Path(__file__).with_name("nemotron3_worker.py")), str(self.cache_dir)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace", bufsize=1,

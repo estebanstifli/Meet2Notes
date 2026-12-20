@@ -134,7 +134,9 @@ async def test_live_assistant_runs_outside_capture_and_persists_compact_insight(
     preferences = SettingsRepository(database)
     repository = LiveAssistantRepository(database)
     credentials = MemoryLiveAssistantCredentialStore()
-    credentials.set("assistant-only-key")
+    from local_meeting_ai.infrastructure.ai_security import encode_credential
+
+    credentials.set(encode_credential("assistant-only-key", "https://api.openai.com/v1"))
     engine = FakeAssistantEngine()
     config = {
         **LIVE_ASSISTANT_DEFAULTS,

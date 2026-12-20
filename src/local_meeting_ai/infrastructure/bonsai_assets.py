@@ -11,10 +11,16 @@ import threading
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
 from local_meeting_ai.domain.errors import CapabilityUnavailableError
+from local_meeting_ai.infrastructure.runtime_integrity import (
+    ensure_install_location,
+    record_runtime,
+    verify_runtime,
+)
 
 logger = logging.getLogger(__name__)
 RELEASE = "prism-b10743-adfffbe"
@@ -99,6 +105,8 @@ def runtime_directory(models_dir: Path) -> Path:
 def runtime_executable(models_dir: Path) -> Path | None:
     root = runtime_directory(models_dir)
     marker = root / ".verified"
+    if not verify_runtime(root):
+        return None
     if not marker.is_file() or marker.read_text(encoding="utf-8") != RELEASE:
         return None
     name = "llama-server.exe" if platform.system() == "Windows" else "llama-server"
@@ -208,6 +216,7 @@ def install_runtime(models_dir: Path) -> None:
     if runtime_executable(models_dir):
         return
     target = runtime_directory(models_dir)
+    ensure_install_location(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     assets = [(f"{BASE_URL}/{name}", size, digest)
               for name, size, digest in ASSETS[platform.system()]]
@@ -231,10 +240,10 @@ def install_runtime(models_dir: Path) -> None:
         if target.exists():
             if runtime_executable(models_dir):
                 return
-            raise CapabilityUnavailableError(
-                f"Incomplete runtime at {target}; remove it and retry."
-            )
+            # Preserve an untrusted/legacy installation without executing or enrolling it.
+            target.rename(target.with_name(target.name + ".untrusted-" + uuid4().hex))
         staging.rename(target)
+        record_runtime(target)
 
 
 def install_profile(models_dir: Path, profile_id: str) -> Path:

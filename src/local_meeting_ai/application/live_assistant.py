@@ -14,6 +14,7 @@ from typing import Any
 from local_meeting_ai.domain.entities import LiveCaptureSession, SegmentDraft
 from local_meeting_ai.domain.errors import JobCancelledError, ValidationError
 from local_meeting_ai.domain.protocols import CancellationCheck, ProgressReporter, SummaryEngine
+from local_meeting_ai.infrastructure.ai_security import ai_destination, bound_credential
 from local_meeting_ai.infrastructure.database.live_assistant import (
     LiveAssistantRepository,
 )
@@ -816,7 +817,8 @@ class LiveAssistantService:
             )
         return {
             **config,
-            "api_key": self.credentials.get() or "",
+            "api_key": bound_credential(self.credentials.get(), ai_destination(config))
+            if config.get("provider") != "local" else "",
             "prompt_mode": True,
             "system_prompt": system_prompt,
             "prompt_history": "",

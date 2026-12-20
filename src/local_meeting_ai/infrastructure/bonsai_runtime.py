@@ -17,7 +17,8 @@ from typing import Any
 import httpx
 
 from local_meeting_ai.domain.errors import CapabilityUnavailableError
-from local_meeting_ai.infrastructure.bonsai_assets import runtime_executable
+from local_meeting_ai.infrastructure.bonsai_assets import runtime_directory, runtime_executable
+from local_meeting_ai.infrastructure.runtime_integrity import require_verified_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +58,7 @@ class BonsaiModel:
         environment["CUDA_VISIBLE_DEVICES"] = str(config.get("main_gpu", 0))
         environment["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
         # Prism bundles Windows CUDA DLLs separately; make their directory discoverable.
-        runtime_root = executable.parent
-        while runtime_root != models_dir and not (runtime_root / ".verified").exists():
-            runtime_root = runtime_root.parent
+        runtime_root = runtime_directory(models_dir)
         library_dirs = {str(executable.parent)}
         library_dirs.update(str(path.parent) for path in runtime_root.rglob("*.so*"))
         environment["LD_LIBRARY_PATH"] = os.pathsep.join(sorted(library_dirs)) + (
@@ -97,6 +96,7 @@ class BonsaiModel:
         if not config.get("offload_kqv", True):
             arguments.append("--no-kv-offload")
         try:
+            require_verified_runtime(runtime_root)
             self._process = subprocess.Popen(
                 arguments, cwd=executable.parent, env=environment,
                 stdin=subprocess.DEVNULL, stdout=self._log, stderr=subprocess.STDOUT,

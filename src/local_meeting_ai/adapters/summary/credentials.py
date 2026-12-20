@@ -5,6 +5,7 @@ import importlib.util
 from typing import Any, cast
 
 from local_meeting_ai.domain.errors import CapabilityUnavailableError
+from local_meeting_ai.infrastructure.ai_security import bound_credential, encode_credential
 
 SERVICE_NAME = "Meet2Notes"
 LITELLM_ACCOUNT = "summary/litellm-api-key"
@@ -23,22 +24,25 @@ def secure_storage_status() -> dict[str, bool]:
         return {"available": False, "configured": False}
 
 
-def get_litellm_api_key() -> str | None:
+def get_litellm_api_key(destination: str) -> str | None:
     if importlib.util.find_spec("keyring") is None:
         return None
     try:
-        return cast(str | None, _keyring().get_password(SERVICE_NAME, LITELLM_ACCOUNT))
+        value = cast(str | None, _keyring().get_password(SERVICE_NAME, LITELLM_ACCOUNT))
     except Exception:
         return None
+    return bound_credential(value, destination)
 
 
-def set_litellm_api_key(value: str) -> None:
+def set_litellm_api_key(value: str, destination: str) -> None:
     if importlib.util.find_spec("keyring") is None:
         raise CapabilityUnavailableError(
             "Secure OS credential storage is unavailable. Install the keyring dependency."
         )
     try:
-        _keyring().set_password(SERVICE_NAME, LITELLM_ACCOUNT, value)
+        _keyring().set_password(
+            SERVICE_NAME, LITELLM_ACCOUNT, encode_credential(value, destination)
+        )
     except Exception as error:
         raise CapabilityUnavailableError(
             f"The API key could not be saved in the operating-system credential store: {error}"

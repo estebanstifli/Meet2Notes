@@ -157,6 +157,13 @@
     const contentType = response.headers.get("content-type") || "";
     const body = contentType.includes("json") ? await response.json() : await response.text();
     if (!response.ok) {
+      if (response.status === 409 && body?.confirmation_token && !headers.has("X-Provider-Confirmation")) {
+        if (!window.confirm(`${body.detail}\n\nOnly continue if you trust this destination.`)) {
+          throw new Error("Destination change cancelled.");
+        }
+        headers.set("X-Provider-Confirmation", body.confirmation_token);
+        return api(path, { ...options, headers });
+      }
       const detail = typeof body === "object" ? body.detail : body;
       const error = new Error(detail || `Request failed (${response.status})`);
       // Callers can react to the server's error type, not only to its message.

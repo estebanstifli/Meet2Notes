@@ -20,11 +20,18 @@ import venv
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from local_meeting_ai.adapters.model_files import remove_managed_model_tree
 from local_meeting_ai.domain.entities import DiarizationSegment
 from local_meeting_ai.domain.errors import CapabilityUnavailableError, JobCancelledError
 from local_meeting_ai.domain.protocols import CancellationCheck, ProgressReporter
+from local_meeting_ai.infrastructure.runtime_integrity import (
+    ensure_install_location,
+    record_runtime,
+    require_verified_runtime,
+    verify_runtime,
+)
 
 logger = logging.getLogger(__name__)
 DIARIZE_VERSION = "0.1.2"
@@ -212,8 +219,13 @@ class DiarizeCpuEngine:
             self._request_finished(failure)
 
     def _install_runtime(self) -> None:
+        ensure_install_location(self.runtime_dir)
         logger.info("Creating isolated CPU runtime for diarize in %s", self.runtime_dir)
         self.runtime_dir.parent.mkdir(parents=True, exist_ok=True)
+        if self.runtime_dir.exists():
+            self.runtime_dir.rename(self.runtime_dir.with_name(
+                self.runtime_dir.name + ".untrusted-" + uuid4().hex
+            ))
         venv.EnvBuilder(with_pip=True, clear=False).create(self.runtime_dir)
         python = self._runtime_python()
         if not python.is_file():
@@ -248,6 +260,7 @@ class DiarizeCpuEngine:
                     "Could not install the isolated diarize runtime. See the installation log."
                 )
         self._marker_path().write_text(DIARIZE_VERSION, encoding="utf-8")
+        record_runtime(self.runtime_dir)
         logger.info("diarize CPU runtime installation completed")
 
     def _ensure_worker(self) -> None:
@@ -267,8 +280,9 @@ class DiarizeCpuEngine:
             }
         )
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        require_verified_runtime(self.runtime_dir)
         self._process = subprocess.Popen(
-            [str(python), "-u", str(worker)],
+            [str(python), "-B", "-u", str(worker)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             # The child returns protocol messages on stdout only. Discarding
@@ -366,7 +380,8 @@ class DiarizeCpuEngine:
         return self.runtime_dir / ".meet2notes-installed"
 
     def _installed(self) -> bool:
-        return self._runtime_python().is_file() and self._marker_path().is_file()
+        return (self._runtime_python().is_file() and self._marker_path().is_file()
+                and verify_runtime(self.runtime_dir))
 
     def _uninstall_runtime_sync(self) -> None:
         with self._state_lock:

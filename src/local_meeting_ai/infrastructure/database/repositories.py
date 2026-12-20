@@ -397,6 +397,10 @@ class RecordingRepository:
             ).fetchone()
         return _recording_from_row(row) if row else None
 
+    def delete(self, recording_id: int) -> None:
+        with self.database.transaction() as connection:
+            connection.execute("DELETE FROM recordings WHERE id = ?", (recording_id,))
+
     def delete_for_meeting(self, meeting_id: int) -> int:
         with self.database.transaction() as connection:
             cursor = connection.execute(

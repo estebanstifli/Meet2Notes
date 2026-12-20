@@ -3,15 +3,17 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from local_meeting_ai.api.dependencies import get_container
+from local_meeting_ai.api.provider_confirmation import confirm_provider_changes
 from local_meeting_ai.api.schemas import LiveAssistantPreference, SummaryApiKeyUpdate
 from local_meeting_ai.application.live_assistant import LIVE_ASSISTANT_DEFAULTS
 from local_meeting_ai.bootstrap import Container
 from local_meeting_ai.domain.errors import NotFoundError, ValidationError
+from local_meeting_ai.infrastructure.ai_security import ai_destination, encode_credential
 
 router = APIRouter(prefix="/api/live-assistant", tags=["live-assistant"])
 ContainerDependency = Annotated[Container, Depends(get_container)]
@@ -58,6 +60,7 @@ def live_assistant_catalog(container: ContainerDependency) -> dict[str, Any]:
 @router.put("/settings")
 async def update_live_assistant_settings(
     payload: LiveAssistantPreference,
+    request: Request,
     container: ContainerDependency,
 ) -> dict[str, Any]:
     values = payload.model_dump(mode="json")
@@ -73,6 +76,9 @@ async def update_live_assistant_settings(
         )
         if selected is None or payload.profile_id == "litellm-custom":
             raise ValidationError("Unknown local model for the Live AI Assistant")
+    confirm_provider_changes(
+        request, container.preferences.get_all(), {"live_assistant": values}
+    )
     container.preferences.update({"live_assistant": values})
     await container.live_assistant_service.reconfigure(container.capture_service.status())
     return live_assistant_catalog(container)
@@ -83,7 +89,9 @@ def update_live_assistant_api_key(
     payload: SummaryApiKeyUpdate,
     container: ContainerDependency,
 ) -> dict[str, bool]:
-    container.live_assistant_credentials.set(payload.api_key)
+    container.live_assistant_credentials.set(
+        encode_credential(payload.api_key, ai_destination(payload.model_dump()))
+    )
     return container.live_assistant_credentials.status()
 
 

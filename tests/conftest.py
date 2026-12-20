@@ -10,6 +10,15 @@ from local_meeting_ai.api.app import create_app
 from local_meeting_ai.config import AppSettings
 
 
+@pytest.fixture(autouse=True)
+def isolated_runtime_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from local_meeting_ai.infrastructure import runtime_integrity
+
+    monkeypatch.setattr(
+        runtime_integrity, "registry_directory", lambda: tmp_path / "trusted-runtime"
+    )
+
+
 @pytest.fixture
 def data_dir(tmp_path: Path) -> Path:
     return tmp_path / "localmeet-data"
